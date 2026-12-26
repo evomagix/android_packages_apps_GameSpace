@@ -63,6 +63,7 @@ class GameSession @Inject constructor(
             threeScreenshot = systemSettings.threeScreenshot,
             ringerMode = audioManager.ringerModeInternal,
             pulseBassHaptics = systemSettings.pulseBassHaptics,
+            doubleTapToSleep = systemSettings.doubleTapToSleep,
         )
         if (appSettings.noAutoBrightness) {
             systemSettings.autoBrightness = false
@@ -83,6 +84,9 @@ class GameSession @Inject constructor(
         if (appSettings.noPulseBassHaptics) {
             systemSettings.pulseBassHaptics = 0
         }
+        if (appSettings.noDoubleTapToSleep) {
+            systemSettings.doubleTapToSleep = false
+        }
     }
 
     fun unregister() {
@@ -102,6 +106,9 @@ class GameSession @Inject constructor(
         }
         if (appSettings.noPulseBassHaptics) {
             systemSettings.pulseBassHaptics = orig.pulseBassHaptics
+        }
+        if (appSettings.noDoubleTapToSleep) {
+            orig.doubleTapToSleep?.let { systemSettings.doubleTapToSleep = it }
         }
         systemSettings.stayAwake = false
         state = null

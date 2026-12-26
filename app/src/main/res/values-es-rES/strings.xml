@@ -151,4 +151,8 @@
     <!-- Pulse bass haptics -->
     <string name="pulse_bass_haptics_disabled_title">Desactivar háptica de pulso con graves</string>
     <string name="pulse_bass_haptics_disabled_summary">Desactivar automáticamente la háptica de pulso con graves si está activada</string>
+
+    <!-- Double tap to sleep -->
+    <string name="double_tap_sleep_disabled_title">Desactivar doble toque para suspender</string>
+    <string name="double_tap_sleep_disabled_summary">Ignorar los dobles toques en la barra de estado mientras juegas</string>
 </resources>

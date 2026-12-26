@@ -71,6 +71,12 @@
             android:defaultValue="true" />
 
         <SwitchPreferenceCompat
+            android:key="gamespace_double_tap_sleep_disabled"
+            android:title="@string/double_tap_sleep_disabled_title"
+            android:summary="@string/double_tap_sleep_disabled_summary"
+            android:defaultValue="true" />
+
+        <SwitchPreferenceCompat
             android:key="gamespace_auto_dnd"
             android:title="@string/auto_dnd_title"
             android:summary="@string/auto_dnd_summary"

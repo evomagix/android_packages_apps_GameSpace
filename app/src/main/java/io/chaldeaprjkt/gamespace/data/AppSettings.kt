@@ -107,6 +107,10 @@ class AppSettings @Inject constructor(private val context: Context) {
         get() = db.getBoolean(KEY_PULSE_BASS_DISABLE, true)
         set(it) = db.edit().putBoolean(KEY_PULSE_BASS_DISABLE, it).apply()
 
+    var noDoubleTapToSleep
+        get() = db.getBoolean(KEY_DOUBLE_TAP_SLEEP_DISABLE, true)
+        set(it) = db.edit().putBoolean(KEY_DOUBLE_TAP_SLEEP_DISABLE, it).apply()
+
     var refreshRateLock: Int
         get() = db.getString(KEY_REFRESH_RATE_LOCK, "0")?.toIntOrNull() ?: 0
         set(value) = db.edit().putString(KEY_REFRESH_RATE_LOCK, value.toString()).apply()
@@ -129,5 +133,6 @@ class AppSettings @Inject constructor(private val context: Context) {
         const val KEY_ICON_IDLE_ALPHA = "gamespace_icon_idle_alpha"
         const val KEY_AUTO_DND = "gamespace_auto_dnd"
         const val KEY_PULSE_BASS_DISABLE = "gamespace_pulse_bass_haptics_disabled"
+        const val KEY_DOUBLE_TAP_SLEEP_DISABLE = "gamespace_double_tap_sleep_disabled"
     }
 }
