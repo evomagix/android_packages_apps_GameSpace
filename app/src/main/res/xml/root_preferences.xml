@@ -122,8 +122,8 @@
             android:summary="@string/lock_gesture_summary"
             android:defaultValue="false" />
 
-        <com.crdroid.settings.preferences.SystemSettingSwitchPreference
-            android:key="bypass_charge_enabled"
+        <com.crdroid.settings.preferences.SecureSettingSwitchPreference
+            android:key="custom_bypass_charging_game"
             android:title="@string/bypass_charge_enabled_title"
             android:summary="@string/bypass_charge_enabled_summary"
             android:defaultValue="false" />

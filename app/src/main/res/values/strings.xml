@@ -144,6 +144,10 @@
     <string name="tile_screen_record">Screen Record</string>
     <string name="tile_screenshot">Screenshot</string>
     <string name="tile_refresh_rate_lock">Refresh rate</string>
+    <string name="tile_bypass_charging">Bypass</string>
+    <string name="bypass_charging_badge">Bypass</string>
+    <string name="battery_temp_celsius"><xliff:g id="temp" example="36.5">%1$.1f</xliff:g>°C</string>
+    <string name="battery_power_watts"><xliff:g id="watts" example="8.4">%1$.1f</xliff:g> W</string>
 
     <!-- Icon Idle Opacity -->
     <string name="icon_idle_opacity_title">Icon idle opacity</string>

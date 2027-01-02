@@ -22,6 +22,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityTaskManager
 import android.content.*
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Bundle
@@ -111,7 +112,14 @@ class GameSidebar(
     private val showFpsState = mutableStateOf(false)
     private val fpsTextState = mutableStateOf("")
     private val isLockedState = mutableStateOf(false)
+    private val isBypassActiveState = mutableStateOf(false)
     private val isIdleState = mutableStateOf(true)
+    private var bypassObserverRegistered = false
+    private val bypassObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            refreshBypassState()
+        }
+    }
     private val collapseRequestState = mutableIntStateOf(0)
     private var pillExpanded = false
     private val pillExpandedState = mutableStateOf(false)
@@ -150,6 +158,7 @@ class GameSidebar(
                                 showFps = showFpsState.value,
                                 fpsText = fpsTextState.value,
                                 isLocked = isLockedState.value,
+                                isBypassActive = isBypassActiveState.value,
                                 isIdle = isIdleState.value,
                                 idleAlpha = (appSettings.iconIdleAlpha / 100f).coerceAtLeast(0.05f),
                                 dockedOnLeft = dockedOnLeftState.value,
@@ -158,6 +167,10 @@ class GameSidebar(
                                 onMapControls = { handler.post { enterMapperEdit() } },
                                 onToggleLock = {
                                     setGestureLock(!isLockedState.value)
+                                    scheduleIdle()
+                                },
+                                onToggleBypass = {
+                                    toggleBypassCharging()
                                     scheduleIdle()
                                 },
                                 onToggleFps = {
@@ -219,6 +232,8 @@ class GameSidebar(
             mapperController.onGameStart(packageName)
         }
         platform.addListener(recordingListener)
+        registerBypassObserver()
+        refreshBypassState()
         handler.post {
             if (!::gameBarView.isInitialized) return@post
             runCatching {
@@ -234,12 +249,95 @@ class GameSidebar(
     fun onGameLeave() {
         mapperController.onGameLeave()
         platform.removeListener(recordingListener)
+        unregisterBypassObserver()
         stopFpsTracking()
         shouldClose = true
         setGestureLock(false)
         handler.removeCallbacksAndMessages(null)
         forceRemovePanel()
         runCatching { wm.removeViewImmediate(gameBarView) }
+    }
+
+    private fun readBypassActive(): Boolean {
+        val cr = context.contentResolver
+        val manual = runCatching {
+            Settings.Secure.getIntForUser(
+                cr,
+                BypassChargingTile.KEY_BYPASS_CHARGING,
+                0,
+                UserHandle.USER_CURRENT,
+            ) == 1
+        }.getOrDefault(false)
+        val gameActive = runCatching {
+            Settings.Secure.getIntForUser(
+                cr,
+                BypassChargingTile.KEY_BYPASS_GAME_ACTIVE,
+                0,
+                UserHandle.USER_CURRENT,
+            ) == 1
+        }.getOrDefault(false)
+        return manual || gameActive
+    }
+
+    private fun refreshBypassState() {
+        isBypassActiveState.value = readBypassActive()
+    }
+
+    private fun toggleBypassCharging() {
+        val cr = context.contentResolver
+        val currentlyActive = readBypassActive()
+        val next = if (currentlyActive) 0 else 1
+        runCatching {
+            Settings.Secure.putIntForUser(
+                cr,
+                BypassChargingTile.KEY_BYPASS_CHARGING,
+                next,
+                UserHandle.USER_CURRENT,
+            )
+            if (currentlyActive) {
+                val gameActive = Settings.Secure.getIntForUser(
+                    cr,
+                    BypassChargingTile.KEY_BYPASS_GAME_ACTIVE,
+                    0,
+                    UserHandle.USER_CURRENT,
+                ) == 1
+                if (gameActive) {
+                    Settings.Secure.putIntForUser(
+                        cr,
+                        BypassChargingTile.KEY_BYPASS_GAME_ACTIVE,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    )
+                }
+            }
+        }
+        refreshBypassState()
+    }
+
+    private fun registerBypassObserver() {
+        if (bypassObserverRegistered) return
+        val cr = context.contentResolver
+        runCatching {
+            cr.registerContentObserver(
+                Settings.Secure.getUriFor(BypassChargingTile.KEY_BYPASS_CHARGING),
+                false,
+                bypassObserver,
+                UserHandle.USER_CURRENT,
+            )
+            cr.registerContentObserver(
+                Settings.Secure.getUriFor(BypassChargingTile.KEY_BYPASS_GAME_ACTIVE),
+                false,
+                bypassObserver,
+                UserHandle.USER_CURRENT,
+            )
+            bypassObserverRegistered = true
+        }
+    }
+
+    private fun unregisterBypassObserver() {
+        if (!bypassObserverRegistered) return
+        runCatching { context.contentResolver.unregisterContentObserver(bypassObserver) }
+        bypassObserverRegistered = false
     }
 
     fun setGestureLock(value: Boolean) {

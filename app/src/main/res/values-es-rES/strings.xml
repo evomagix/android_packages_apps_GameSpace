@@ -120,6 +120,11 @@
     <string name="tile_smart_pixels">Píxeles inteligentes</string>
     <string name="tile_screen_record">Grabación de pantalla</string>
     <string name="tile_screenshot">Captura de pantalla</string>
+    <string name="tile_refresh_rate_lock">Tasa de refresco</string>
+    <string name="tile_bypass_charging">Carga directa</string>
+    <string name="bypass_charging_badge">Bypass</string>
+    <string name="battery_temp_celsius"><xliff:g id="temp" example="36.5">%1$.1f</xliff:g>°C</string>
+    <string name="battery_power_watts"><xliff:g id="watts" example="8.4">%1$.1f</xliff:g> W</string>
     <!-- Icon Idle Opacity -->
     <string name="icon_idle_opacity_title">Opacidad de iconos inactivos</string>
     <!-- Auto DND -->

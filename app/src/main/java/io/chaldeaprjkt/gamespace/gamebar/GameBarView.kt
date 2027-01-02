@@ -78,12 +78,14 @@ fun GameBarView(
     showFps: Boolean,
     fpsText: String,
     isLocked: Boolean,
+    isBypassActive: Boolean,
     isIdle: Boolean,
     idleAlpha: Float,
     dockedOnLeft: Boolean,
     mapperEnabled: Boolean,
     onShowPanel: () -> Unit,
     onToggleLock: () -> Unit,
+    onToggleBypass: () -> Unit,
     onMapControls: () -> Unit,
     pillExpanded: Boolean,
     barTopPx: Int,
@@ -181,6 +183,7 @@ fun GameBarView(
                     dockedOnLeft = dockedOnLeft,
                     showFps = showFps,
                     fpsText = fpsText,
+                    isBypassActive = isBypassActive,
                     idleAlpha = animatedPillAlpha,
                     pointerModifier = pointerModifier,
                     onTap = {
@@ -193,12 +196,14 @@ fun GameBarView(
             scene(GameBarScenes.VerticalPill) {
                 VerticalPill(
                     isLocked = isLocked,
+                    isBypassActive = isBypassActive,
                     mapperEnabled = mapperEnabled,
                     dockedOnLeft = dockedOnLeft,
                     showFps = showFps,
                     onToggleFps = onToggleFps,
                     onShowPanel = onShowPanel,
                     onToggleLock = onToggleLock,
+                    onToggleBypass = onToggleBypass,
                     onMapControls = onMapControls,
                     modifier = Modifier.element(GameBarElements.VerticalPillContent),
                 )
@@ -241,11 +246,14 @@ private fun PillTab(
     dockedOnLeft: Boolean,
     showFps: Boolean,
     fpsText: String,
+    isBypassActive: Boolean,
     idleAlpha: Float,
     pointerModifier: Modifier,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val borderColor = if (isBypassActive) Color(0xFF4ADE80).copy(alpha = 0.7f)
+    else Color.White.copy(alpha = 0.4f)
     if (showFps) {
         Box(
             modifier = modifier
@@ -253,14 +261,14 @@ private fun PillTab(
                 .alpha(idleAlpha)
                 .then(pointerModifier)
                 .pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
-                .border(0.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                .border(if (isBypassActive) 1.dp else 0.5.dp, borderColor, CircleShape)
                 .clip(CircleShape)
                 .background(Color(0xCC1A1A1A)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = fpsText,
-                color = Color.White,
+                color = if (isBypassActive) Color(0xFF4ADE80) else Color.White,
                 style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -270,6 +278,8 @@ private fun PillTab(
         } else {
             RoundedCornerShape(topStartPercent = 100, bottomStartPercent = 100)
         }
+        val notchBorder = if (isBypassActive) Color(0xFF4ADE80).copy(alpha = 0.7f)
+        else Color.White.copy(alpha = 0.35f)
         Box(
             modifier = modifier
                 .width(NOTCH_TOUCH_WIDTH_DP.dp)
@@ -283,7 +293,7 @@ private fun PillTab(
                     .width(NOTCH_WIDTH_DP.dp)
                     .height(NOTCH_HEIGHT_DP.dp)
                     .alpha(idleAlpha)
-                    .border(0.5.dp, Color.White.copy(alpha = 0.35f), notchShape)
+                    .border(if (isBypassActive) 1.dp else 0.5.dp, notchBorder, notchShape)
                     .clip(notchShape)
                     .background(Color(0xCC1A1A1A)),
                 contentAlignment = Alignment.Center,
@@ -294,7 +304,7 @@ private fun PillTab(
                         else R.drawable.ic_arrow_right
                     ),
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
+                    tint = if (isBypassActive) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(NOTCH_CHEVRON_SIZE_DP.dp),
                 )
             }
@@ -305,12 +315,14 @@ private fun PillTab(
 @Composable
 private fun VerticalPill(
     isLocked: Boolean,
+    isBypassActive: Boolean,
     mapperEnabled: Boolean,
     dockedOnLeft: Boolean,
     showFps: Boolean,
     onToggleFps: () -> Unit,
     onShowPanel: () -> Unit,
     onToggleLock: () -> Unit,
+    onToggleBypass: () -> Unit,
     onMapControls: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -360,6 +372,17 @@ private fun VerticalPill(
                 ),
                 contentDescription = null,
                 tint = if (isLocked) MaterialTheme.colorScheme.primary else Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(
+            onClick = onToggleBypass,
+            modifier = Modifier.size(PILL_BUTTON_SIZE_DP.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.materialsymbols_ic_battery_android_bolt_rounded_filled),
+                contentDescription = null,
+                tint = if (isBypassActive) Color(0xFF4ADE80) else Color.White,
                 modifier = Modifier.size(20.dp),
             )
         }

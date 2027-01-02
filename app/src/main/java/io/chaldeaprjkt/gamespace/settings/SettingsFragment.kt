@@ -82,8 +82,10 @@ class SettingsFragment : Hilt_SettingsFragment(),
             SystemProperties.getBoolean("persist.sys.battery_bypass_supported", false)
 
         if (!isBypassSupported) {
-            findPreference<PreferenceCategory>("in_game_preferences")
-                ?.removePreference(findPreference("bypass_charge_enabled")!!)
+            findPreference<Preference>("custom_bypass_charging_game")?.let { pref ->
+                findPreference<PreferenceCategory>("in_game_preferences")
+                    ?.removePreference(pref)
+            }
         }
 
         if (!hasVibrator()) {

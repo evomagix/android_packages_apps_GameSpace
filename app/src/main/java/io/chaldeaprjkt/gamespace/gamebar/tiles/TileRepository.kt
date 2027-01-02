@@ -18,8 +18,12 @@ package io.chaldeaprjkt.gamespace.gamebar.tiles
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemProperties
+import android.os.UserHandle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -118,6 +122,57 @@ class RefreshRateTile(
     }
 }
 
+class BypassChargingTile(
+    private val context: Context,
+    override val id: String,
+    override val label: String,
+    override val icon: Int,
+) : TileAction {
+    private val resolver = context.contentResolver
+    val activeState = mutableStateOf(readActive())
+
+    override val isEnabled: Boolean get() = activeState.value
+    @Composable override fun observeEnabled(): State<Boolean> = rememberUpdatedState(activeState.value)
+
+    fun refresh() {
+        activeState.value = readActive()
+    }
+
+    private fun readActive(): Boolean {
+        val manual = Settings.Secure.getIntForUser(
+            resolver, KEY_BYPASS_CHARGING, 0, UserHandle.USER_CURRENT
+        ) == 1
+        val gameActive = Settings.Secure.getIntForUser(
+            resolver, KEY_BYPASS_GAME_ACTIVE, 0, UserHandle.USER_CURRENT
+        ) == 1
+        return manual || gameActive
+    }
+
+    override fun toggle() {
+        val currentlyActive = readActive()
+        val next = if (currentlyActive) 0 else 1
+        Settings.Secure.putIntForUser(
+            resolver, KEY_BYPASS_CHARGING, next, UserHandle.USER_CURRENT
+        )
+        if (currentlyActive) {
+            val gameActive = Settings.Secure.getIntForUser(
+                resolver, KEY_BYPASS_GAME_ACTIVE, 0, UserHandle.USER_CURRENT
+            ) == 1
+            if (gameActive) {
+                Settings.Secure.putIntForUser(
+                    resolver, KEY_BYPASS_GAME_ACTIVE, 0, UserHandle.USER_CURRENT
+                )
+            }
+        }
+        refresh()
+    }
+
+    companion object {
+        const val KEY_BYPASS_CHARGING = "custom_bypass_charging"
+        const val KEY_BYPASS_GAME_ACTIVE = "custom_bypass_charging_game_active"
+    }
+}
+
 @Singleton
 class TileRepository @Inject constructor(
     private val context: Context,
@@ -128,6 +183,13 @@ class TileRepository @Inject constructor(
 
     private lateinit var defaultTiles: List<TileAction>
     private val platformTiles = mutableListOf<PlatformTile>()
+    private var bypassTile: BypassChargingTile? = null
+    private var bypassObserverRegistered = false
+    private val bypassObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            bypassTile?.refresh()
+        }
+    }
 
     private val platformListener = object : AxPlatformClient.Listener() {
         override fun onFeatureChanged(feature: String, active: Boolean) {
@@ -157,6 +219,7 @@ class TileRepository @Inject constructor(
         defaultTiles = buildDefaultTiles()
 
         platform.addListener(platformListener)
+        registerBypassObserver()
 
         refreshPlatformStates()
 
@@ -171,6 +234,7 @@ class TileRepository @Inject constructor(
     }
 
     fun refreshPlatformStates() {
+        bypassTile?.refresh()
         if (!::platform.isInitialized) return
         platformTiles.forEach { tile ->
             val state = platform.getState(tile.id)
@@ -179,7 +243,32 @@ class TileRepository @Inject constructor(
     }
 
     fun dispose() {
+        unregisterBypassObserver()
         platform.removeListener(platformListener)
+    }
+
+    private fun registerBypassObserver() {
+        if (bypassObserverRegistered) return
+        val cr = context.contentResolver
+        cr.registerContentObserver(
+            Settings.Secure.getUriFor(BypassChargingTile.KEY_BYPASS_CHARGING),
+            false,
+            bypassObserver,
+            UserHandle.USER_CURRENT,
+        )
+        cr.registerContentObserver(
+            Settings.Secure.getUriFor(BypassChargingTile.KEY_BYPASS_GAME_ACTIVE),
+            false,
+            bypassObserver,
+            UserHandle.USER_CURRENT,
+        )
+        bypassObserverRegistered = true
+    }
+
+    private fun unregisterBypassObserver() {
+        if (!bypassObserverRegistered) return
+        runCatching { context.contentResolver.unregisterContentObserver(bypassObserver) }
+        bypassObserverRegistered = false
     }
 
     fun setBrightnessEnabled(enabled: Boolean) {
@@ -199,8 +288,19 @@ class TileRepository @Inject constructor(
     private fun loadTileOrder(): List<String> {
         val savedOrder = appSettings.tileOrder
         return if (savedOrder.isNotEmpty()) {
-            savedOrder.filter { id -> defaultTiles.any { it.id == id } }
+            val validSaved = savedOrder.filter { id -> defaultTiles.any { it.id == id } }.toMutableList()
+            if (BYPASS_TILE_ID !in validSaved && !appSettings.bypassTileMigrated &&
+                defaultTiles.any { it.id == BYPASS_TILE_ID }
+            ) {
+                validSaved.add(0, BYPASS_TILE_ID)
+                appSettings.bypassTileMigrated = true
+                appSettings.tileOrder = validSaved
+            } else if (!appSettings.bypassTileMigrated) {
+                appSettings.bypassTileMigrated = true
+            }
+            validSaved
         } else {
+            appSettings.bypassTileMigrated = true
             defaultTiles.map { it.id }
         }
     }
@@ -243,6 +343,15 @@ class TileRepository @Inject constructor(
 
     private fun buildDefaultTiles(): List<TileAction> = buildList {
         platformTiles.clear()
+
+        val bypass = BypassChargingTile(
+            context = context,
+            id = BYPASS_TILE_ID,
+            label = context.getString(R.string.tile_bypass_charging),
+            icon = R.drawable.materialsymbols_ic_battery_android_bolt_rounded_filled,
+        )
+        bypassTile = bypass
+        add(bypass)
 
         add(platformTile(
             AxPlatformClient.FEATURE_WIFI,
@@ -519,5 +628,9 @@ class TileRepository @Inject constructor(
                 )
             )
         }
+    }
+
+    companion object {
+        private const val BYPASS_TILE_ID = "bypass_charging"
     }
 }

@@ -80,15 +80,25 @@ class SystemSettings @Inject constructor(
 
     var bypassChargeEnabled
         get() =
-            Settings.System.getIntForUser(
-                resolver, "bypass_charge_enabled", 0,
+            Settings.Secure.getIntForUser(
+                resolver, "custom_bypass_charging", 0,
+                UserHandle.USER_CURRENT
+            ) == 1 ||
+            Settings.Secure.getIntForUser(
+                resolver, "custom_bypass_charging_game_active", 0,
                 UserHandle.USER_CURRENT
             ) == 1
         set(value) {
-            Settings.System.putIntForUser(
-                resolver, "bypass_charge_enabled",
+            Settings.Secure.putIntForUser(
+                resolver, "custom_bypass_charging",
                 if (value) 1 else 0, UserHandle.USER_CURRENT
             )
+            if (!value) {
+                Settings.Secure.putIntForUser(
+                    resolver, "custom_bypass_charging_game_active",
+                    0, UserHandle.USER_CURRENT
+                )
+            }
         }
 
     var stayAwake: Boolean

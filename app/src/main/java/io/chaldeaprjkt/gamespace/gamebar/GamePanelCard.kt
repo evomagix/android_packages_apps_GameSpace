@@ -20,11 +20,14 @@ package io.chaldeaprjkt.gamespace.gamebar
 import android.app.*
 import android.content.*
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.drawable.*
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
@@ -307,8 +310,7 @@ fun HeaderInfoBar(
     tileRepository: TileRepository
 ) {
     val batteryInfo = rememberBatteryInfo()
-    val batteryLevel = batteryInfo.level
-    val temp = batteryInfo.temperatureC.toInt()
+    val bypassStatus = rememberBypassChargingStatus()
 
     val modeColor = when (currentMode) {
         GameMode.Performance -> Color(0xFFD32F2F)
@@ -339,6 +341,7 @@ fun HeaderInfoBar(
         ) {
             TopRowHeader(
                 time = time,
+                bypassStatus = bypassStatus,
                 headerExpanded = headerExpanded,
                 onToggleExpand = onToggleExpand,
                 onEditClick = onEditClick
@@ -386,6 +389,7 @@ fun HeaderInfoBar(
 @Composable
 private fun TopRowHeader(
     time: String,
+    bypassStatus: BypassChargingStatus,
     headerExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onEditClick: () -> Unit
@@ -403,6 +407,12 @@ private fun TopRowHeader(
             text = time,
             style = MaterialTheme.typography.titleMedium,
             fontSize = 18.sp
+        )
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        BypassChargingBadge(
+            status = bypassStatus,
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -431,26 +441,74 @@ private fun TopRowHeader(
 }
 
 @Composable
+private fun BypassChargingBadge(
+    status: BypassChargingStatus,
+) {
+    val active = status.isActive
+    val bgColor = if (active) Color(0xFF14532D) else MaterialTheme.colorScheme.surfaceBright
+    val fgColor = if (active) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = if (active) Color(0xFF4ADE80).copy(alpha = 0.45f)
+    else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bgColor)
+            .border(0.75.dp, borderColor, RoundedCornerShape(50))
+            .clickable { status.toggle() }
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.materialsymbols_ic_battery_android_bolt_rounded_filled),
+            contentDescription = stringResource(R.string.tile_bypass_charging),
+            tint = fgColor,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = stringResource(R.string.bypass_charging_badge),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = fgColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun InfoRow(
-    batteryInfo: BatteryInfo, 
+    batteryInfo: BatteryInfo,
     modeColor: Color,
-    currentMode: GameMode) {
+    currentMode: GameMode
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val temp = batteryInfo.temperatureC.toInt()
         BatteryIndicator(batteryLevel = batteryInfo.level)
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        val warmTemp = batteryInfo.temperatureC >= 40f
         InfoItem(
             icon = painterResource(R.drawable.materialsymbols_ic_device_thermostat_rounded_filled),
-            value = "$temp"
+            value = stringResource(R.string.battery_temp_celsius, batteryInfo.temperatureC),
+            tint = if (warmTemp) Color(0xFFFBBF24) else LocalContentColor.current,
         )
+        if (batteryInfo.watts > 0.05f) {
+            Spacer(modifier = Modifier.width(6.dp))
+            InfoItem(
+                icon = painterResource(R.drawable.materialsymbols_ic_bolt_rounded_filled),
+                value = stringResource(R.string.battery_power_watts, batteryInfo.watts),
+            )
+        }
         Spacer(modifier = Modifier.weight(1f))
         Text(
             text = currentMode.displayName,
-            style = MaterialTheme.typography.bodyLarge,
-            color = modeColor
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = modeColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -459,6 +517,7 @@ private fun InfoRow(
 private fun InfoItem(
     icon: Any?,
     value: String,
+    tint: Color = LocalContentColor.current,
     onClick: (() -> Unit)? = null
 ) {
     Row(
@@ -470,19 +529,23 @@ private fun InfoItem(
                 is ImageVector -> Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    tint = tint,
+                    modifier = Modifier.size(16.dp)
                 )
                 is Painter -> Icon(
                     painter = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    tint = tint,
+                    modifier = Modifier.size(16.dp)
                 )
             }
             Spacer(modifier = Modifier.width(1.dp))
         }
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium
+            color = tint,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
         )
     }
 }
@@ -1285,55 +1348,172 @@ fun launchAppInFreeformMode(context: Context, packageName: String) {
 @Composable
 fun rememberBatteryInfo(): BatteryInfo {
     val context = LocalContext.current
+    val batteryManager = remember(context) { context.getSystemService(BatteryManager::class.java) }
     val batteryInfo = remember { mutableStateOf(BatteryInfo()) }
+    val latestVoltageMv = remember { mutableIntStateOf(0) }
+
+    fun readWatts(voltageMv: Int): Float {
+        if (voltageMv <= 0) return 0f
+        val rawCurrent = runCatching {
+            batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
+        }.getOrDefault(0)
+        if (rawCurrent == 0 || rawCurrent == Int.MIN_VALUE) return 0f
+        val absRaw = abs(rawCurrent.toLong())
+        val amps = if (absRaw >= 10_000L) absRaw / 1_000_000f else absRaw / 1_000f
+        val volts = if (voltageMv > 100) voltageMv / 1_000f else voltageMv.toFloat()
+        return amps * volts
+    }
+
+    fun updateFromIntent(intent: Intent) {
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val percentage = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        val tempCelsius = tempTenths / 10f
+        val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, latestVoltageMv.intValue)
+        if (voltageMv > 0) {
+            latestVoltageMv.intValue = voltageMv
+        }
+        batteryInfo.value = BatteryInfo(
+            level = percentage,
+            temperatureC = tempCelsius,
+            voltageMv = latestVoltageMv.intValue,
+            watts = readWatts(latestVoltageMv.intValue),
+        )
+    }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                intent?.let {
-                    val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                    val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                    val percentage = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
-                    
-                    val tempTenths = it.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
-                    val tempCelsius = tempTenths / 10f
-                    
-                    batteryInfo.value = BatteryInfo(
-                        level = percentage,
-                        temperatureC = tempCelsius
-                    )
+                if (intent != null) {
+                    updateFromIntent(intent)
                 }
             }
         }
-        
+
         val intentFilter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_BATTERY_OKAY)
         }
-        
-        context.registerReceiver(receiver, intentFilter)
-        
-        val batteryStatus: Intent? = context.registerReceiver(null, intentFilter)
-        batteryStatus?.let { intent ->
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            val percentage = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
-            val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
-            val tempCelsius = tempTenths / 10f
-            
-            batteryInfo.value = BatteryInfo(
-                level = percentage,
-                temperatureC = tempCelsius
-            )
+
+        val sticky = context.registerReceiver(receiver, intentFilter)
+        if (sticky != null) {
+            updateFromIntent(sticky)
         }
-        
+
         onDispose {
             context.unregisterReceiver(receiver)
         }
     }
-    
+
+    LaunchedEffect(context) {
+        while (isActive) {
+            delay(2000L)
+            val mv = latestVoltageMv.intValue
+            if (mv > 0) {
+                val watts = readWatts(mv)
+                if (abs(watts - batteryInfo.value.watts) >= 0.05f) {
+                    batteryInfo.value = batteryInfo.value.copy(watts = watts)
+                }
+            }
+        }
+    }
+
     return batteryInfo.value
+}
+
+data class BypassChargingStatus(
+    val isManualActive: Boolean,
+    val isGameActive: Boolean,
+    val toggle: () -> Unit,
+) {
+    val isActive: Boolean get() = isManualActive || isGameActive
+}
+
+@Composable
+fun rememberBypassChargingStatus(): BypassChargingStatus {
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+
+    fun readManual(): Boolean = runCatching {
+        Settings.Secure.getIntForUser(
+            resolver,
+            BypassChargingTile.KEY_BYPASS_CHARGING,
+            0,
+            UserHandle.USER_CURRENT,
+        ) == 1
+    }.getOrDefault(false)
+
+    fun readGameActive(): Boolean = runCatching {
+        Settings.Secure.getIntForUser(
+            resolver,
+            BypassChargingTile.KEY_BYPASS_GAME_ACTIVE,
+            0,
+            UserHandle.USER_CURRENT,
+        ) == 1
+    }.getOrDefault(false)
+
+    var manualState by remember { mutableStateOf(readManual()) }
+    var gameActiveState by remember { mutableStateOf(readGameActive()) }
+
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                manualState = readManual()
+                gameActiveState = readGameActive()
+            }
+        }
+        resolver.registerContentObserver(
+            Settings.Secure.getUriFor(BypassChargingTile.KEY_BYPASS_CHARGING),
+            false,
+            observer,
+            UserHandle.USER_CURRENT,
+        )
+        resolver.registerContentObserver(
+            Settings.Secure.getUriFor(BypassChargingTile.KEY_BYPASS_GAME_ACTIVE),
+            false,
+            observer,
+            UserHandle.USER_CURRENT,
+        )
+        manualState = readManual()
+        gameActiveState = readGameActive()
+
+        onDispose {
+            runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+
+    val toggleAction = remember(resolver) {
+        {
+            val currentlyActive = readManual() || readGameActive()
+            val next = if (currentlyActive) 0 else 1
+            runCatching {
+                Settings.Secure.putIntForUser(
+                    resolver,
+                    BypassChargingTile.KEY_BYPASS_CHARGING,
+                    next,
+                    UserHandle.USER_CURRENT,
+                )
+                if (currentlyActive && readGameActive()) {
+                    Settings.Secure.putIntForUser(
+                        resolver,
+                        BypassChargingTile.KEY_BYPASS_GAME_ACTIVE,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    )
+                }
+            }
+            manualState = readManual()
+            gameActiveState = readGameActive()
+        }
+    }
+
+    return BypassChargingStatus(
+        isManualActive = manualState,
+        isGameActive = gameActiveState,
+        toggle = toggleAction,
+    )
 }
 
 private fun getPercentage(value: Double, min: Float, max: Float): Double {
@@ -1366,6 +1546,8 @@ data class AppInfo(
 
 data class BatteryInfo(
     val level: Int = -1,
-    val temperatureC: Float = 0f
+    val temperatureC: Float = 0f,
+    val voltageMv: Int = 0,
+    val watts: Float = 0f,
 )
 
